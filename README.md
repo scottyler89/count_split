@@ -43,7 +43,7 @@ mat1, mat2 = multi_split(in_mat,
                 bin_size = 5000)
 
 # Now we'll just check out how correlated they are!
-plt.scatter(np.log(1+mat1.flatten()),np.log(1+mat2.flatten()), s=1)
+plt.scatter(np.log(1+mat1.flatten()),np.log(1+mat2.flatten()), s=2)
 plt.show()
 ```
 You can see that they are indeed correlated, but there's noise! This is the noise that simply comes from the random sampling of our observation of the underlying data. This is why it's so important not to overfit to the training data!
@@ -70,7 +70,7 @@ As mentioned above, if you're using the scanpy/adata formatting, you can get you
 ```python
 train, val, test = multi_split(adata.X.T, percent_vect=[0.39, 0.26, 0.35])
 ```
-*But note that we fed in the transpose!* This repo will count-split the columns. So if you 
+*But note that we fed in the transpose!* This repo will count-split the columns. So if you have your cells in rows, you'll have to transpose it. (Look, alright, I started doing single cell stuff when we had only 100 cells to look at... I'm switching though, I'm switching...)
 
 ## If you're using the more generic hdf5 file format, and you have a dense matrix stored, you can split that too!
 *but right now it only works for pairwise splits*, but all you would need to do to do 3, is peice meal it
