@@ -2,15 +2,14 @@
 
 ### What is this repository for? ###
 
-This is a python implementation of Anna Neufeld's paper's new approach to fixing the "double dipping" problem in doing DEG analysis on a test split between clusters that were defined using a training split. Make sure to cite them too even if you're using my python package!
+This is a python implementation of Anna Neufeld's paper's new approach to fixing the "double dipping" problem in doing DEG analysis on a test split between clusters that were defined using a training split. Make sure to cite them too even if you're using my python package! And special shout out to Anna Neufeld who gave valuable feedback on the repository!
 
 Check out their paper here: https://arxiv.org/abs/2207.00554
 And their R implementation here: https://anna-neufeld.github.io/countsplit/
 I don't want anyone to give me undue credit for their idea =). They also have some great explainers over there on why it's so important to use this approach!
 
 _One important difference_
-One important difference between their original implementation, and ours here (other than R vs python 😉), is that ours is non-parametric, based on bootstrapped sampling. In essense, it takes a random sample of the observed counts data through a bootstrapped simulation of the data, rather than distributional thinning. Data thinning works by simulating counts that fit a negative binomial (or similar) distribution, matching the simulated parameters to the measured parameters, then subtract the difference of the simulation from the original observed matrix. Here, we make an bootstrapped simulation, so that you don't need to assume a Negative Binomial, Poisson, or any other kind of distribution. As long as it's count data, it works & will preserve the original distributions. If we're thinking of the classic bag of marbles example, we simulate the whole bag of marbles with each count as its own object, dump out half (or whatever fraction), into sub-bag-1 and sub-bag-2, for a 2 way split. Then it recollates and gets you your final matrices.
-
+The only meaningful difference between their original implementation, and ours here is our's is in python 😉 
 
 ### How do I get set up? ###
 
