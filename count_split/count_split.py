@@ -136,13 +136,20 @@ def _validate_sparse_counts(
     _validate_total_molecules(values)
 
     output_dtype = _preferred_output_dtype(values.dtype)
-    # Conversion and duplicate summation happen in int64 so a narrow input
-    # dtype cannot overflow while the logical sparse matrix is canonicalized.
-    counts = in_mat.astype(np.int64, copy=False).tocsc(copy=False)
-    if not counts.has_canonical_format:
-        counts.sum_duplicates()
+    input_is_integer = np.issubdtype(values.dtype, np.integer)
+    input_is_canonical = bool(getattr(in_mat, "has_canonical_format", False))
+    if input_is_integer and input_is_canonical:
+        # Fast path: the allocation kernel accepts every integer width, so an
+        # already-canonical matrix needs only the requested CSC orientation.
+        counts = in_mat.tocsc(copy=False)
+    else:
+        # Use private int64 scratch storage so duplicate summation cannot
+        # overflow a narrow dtype and never mutates the caller's matrix.
+        counts = in_mat.astype(np.int64, copy=True).tocsc(copy=False)
+        if not counts.has_canonical_format:
+            counts.sum_duplicates()
 
-    if np.issubdtype(output_dtype, np.integer) and counts.data.size:
+    if not input_is_canonical and np.issubdtype(output_dtype, np.integer) and counts.data.size:
         if np.max(counts.data) > np.iinfo(output_dtype).max:
             raise CountSplitError(
                 "canonicalized duplicate count exceeds the input dtype capacity"

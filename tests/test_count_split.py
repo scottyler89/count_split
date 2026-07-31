@@ -4,6 +4,7 @@ import pytest
 from numba import get_num_threads, set_num_threads
 from count_split.count_split import (
     CountSplitError,
+    _validate_sparse_counts,
     cp,
     get_bins,
     get_full_vect,
@@ -199,6 +200,15 @@ def test_sparse_duplicates_are_summed_safely_before_allocation():
     expected = sparse.csc_matrix(np.array([[12, 0], [0, 3]], dtype=np.int16))
     assert all(output.dtype == np.int16 for output in outputs)
     assert ((outputs[0] + outputs[1]) != expected).nnz == 0
+    assert not duplicated.has_canonical_format
+    assert np.array_equal(duplicated.data, np.array([5, 7, 3], dtype=np.int16))
+
+
+def test_canonical_csc_integer_input_uses_zero_copy_validation_fast_path():
+    counts = sparse.csc_matrix(np.array([[0, 2], [3, 1]], dtype=np.int32))
+    validated, output_dtype = _validate_sparse_counts(counts)
+    assert validated is counts
+    assert output_dtype == np.dtype(np.int32)
 
 
 def test_sparse_duplicate_sum_exceeding_input_dtype_is_rejected():
