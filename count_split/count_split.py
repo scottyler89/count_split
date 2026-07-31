@@ -81,7 +81,15 @@ def _validate_total_molecules(values: np.ndarray) -> None:
         raise CountSplitError("total molecule count exceeds signed 64-bit capacity")
 
 
-def _validate_dense_counts(in_mat: Any) -> np.ndarray:
+def _preferred_output_dtype(dtype: np.dtype[Any]) -> np.dtype[Any]:
+    """Preserve integer storage widths; integral floats return integer folds."""
+
+    if np.issubdtype(dtype, np.integer) and not np.issubdtype(dtype, np.bool_):
+        return dtype
+    return np.dtype(np.int64)
+
+
+def _validate_dense_counts(in_mat: Any) -> tuple[np.ndarray, np.dtype[Any]]:
     counts = np.asarray(in_mat)
     if counts.ndim != 2:
         raise CountSplitError("in_mat must be a two-dimensional count matrix")
@@ -99,16 +107,18 @@ def _validate_dense_counts(in_mat: Any) -> np.ndarray:
         raise CountSplitError("counts must be integral; floating values are not truncated")
     if counts.size and np.max(counts) > _MAX_INT64:
         raise CountSplitError("count value exceeds signed 64-bit capacity")
+    output_dtype = _preferred_output_dtype(counts.dtype)
     converted = np.ascontiguousarray(counts, dtype=np.int64)
     _validate_total_molecules(converted)
-    return converted
+    return converted, output_dtype
 
 
-def _validate_sparse_counts(in_mat: sparse.spmatrix) -> sparse.csc_matrix:
-    counts = in_mat.tocsc(copy=True)
-    counts.sum_duplicates()
-    counts.eliminate_zeros()
-    values = np.asarray(counts.data)
+def _validate_sparse_counts(
+    in_mat: sparse.spmatrix,
+) -> tuple[sparse.csc_matrix, np.dtype[Any]]:
+    """Validate and efficiently canonicalize sparse counts in 64-bit scratch space."""
+
+    values = np.asarray(in_mat.data)
     if (
         not np.issubdtype(values.dtype, np.number)
         or np.issubdtype(values.dtype, np.bool_)
@@ -123,10 +133,21 @@ def _validate_sparse_counts(in_mat: sparse.spmatrix) -> sparse.csc_matrix:
         raise CountSplitError("counts must be integral; floating values are not truncated")
     if values.size and np.max(values) > _MAX_INT64:
         raise CountSplitError("count value exceeds signed 64-bit capacity")
-    counts.data = values.astype(np.int64, copy=False)
-    _validate_total_molecules(counts.data)
-    counts.sort_indices()
-    return counts
+    _validate_total_molecules(values)
+
+    output_dtype = _preferred_output_dtype(values.dtype)
+    # Conversion and duplicate summation happen in int64 so a narrow input
+    # dtype cannot overflow while the logical sparse matrix is canonicalized.
+    counts = in_mat.astype(np.int64, copy=False).tocsc(copy=False)
+    if not counts.has_canonical_format:
+        counts.sum_duplicates()
+
+    if np.issubdtype(output_dtype, np.integer) and counts.data.size:
+        if np.max(counts.data) > np.iinfo(output_dtype).max:
+            raise CountSplitError(
+                "canonicalized duplicate count exceeds the input dtype capacity"
+            )
+    return counts, output_dtype
 
 
 @njit(cache=True)
@@ -251,6 +272,7 @@ def _allocate_dense(
     counts: np.ndarray,
     proportions: np.ndarray,
     *,
+    output_dtype: np.dtype[Any],
     seed: int | None,
 ) -> tuple[np.ndarray, ...]:
     n_rows, n_columns = counts.shape
@@ -261,7 +283,9 @@ def _allocate_dense(
         internal_seed,
     )
     outputs = tuple(
-        allocated[index].reshape((n_columns, n_rows)).T
+        allocated[index]
+        .reshape((n_columns, n_rows))
+        .T.astype(output_dtype, copy=False)
         for index in range(len(proportions))
     )
     reconstructed = outputs[0].copy()
@@ -276,15 +300,20 @@ def _allocate_sparse(
     counts: sparse.csc_matrix,
     proportions: np.ndarray,
     *,
+    output_dtype: np.dtype[Any],
     seed: int | None,
 ) -> tuple[sparse.csc_matrix, ...]:
     allocated = _allocate_uniform_counts(counts.data, proportions, _validate_seed(seed))
     outputs = []
     for fold in range(len(proportions)):
         output = sparse.csc_matrix(
-            (allocated[fold], counts.indices.copy(), counts.indptr.copy()),
+            (
+                allocated[fold].astype(output_dtype, copy=False),
+                counts.indices.copy(),
+                counts.indptr.copy(),
+            ),
             shape=counts.shape,
-            dtype=np.int64,
+            dtype=output_dtype,
         )
         output.eliminate_zeros()
         outputs.append(output)
@@ -305,8 +334,10 @@ def split_mat_counts(
 
     del bin_size  # retained for backward compatibility; allocation is matrix-wide
     proportions = _validate_proportions((percent_1, 1.0 - percent_1))
-    counts = _validate_dense_counts(in_mat)
-    outputs = _allocate_dense(counts, proportions, seed=seed)
+    counts, output_dtype = _validate_dense_counts(in_mat)
+    outputs = _allocate_dense(
+        counts, proportions, output_dtype=output_dtype, seed=seed
+    )
     if return_sparse:
         return sparse.csc_matrix(outputs[0]), sparse.csc_matrix(outputs[1])
     return outputs[0], outputs[1]
@@ -322,7 +353,10 @@ def split_sparse(
 
     del bin_size  # retained for backward compatibility; allocation uses sparse data
     proportions = _validate_proportions((percent_1, 1.0 - percent_1))
-    outputs = _allocate_sparse(_validate_sparse_counts(in_mat), proportions, seed=seed)
+    counts, output_dtype = _validate_sparse_counts(in_mat)
+    outputs = _allocate_sparse(
+        counts, proportions, output_dtype=output_dtype, seed=seed
+    )
     return outputs[0], outputs[1]
 
 
@@ -342,8 +376,16 @@ def multi_split(
     del bin_size  # retained for API compatibility
     proportions = _validate_proportions(percent_vect)
     if sparse.issparse(in_mat):
-        return list(_allocate_sparse(_validate_sparse_counts(in_mat), proportions, seed=seed))
-    return list(_allocate_dense(_validate_dense_counts(in_mat), proportions, seed=seed))
+        counts, output_dtype = _validate_sparse_counts(in_mat)
+        return list(
+            _allocate_sparse(
+                counts, proportions, output_dtype=output_dtype, seed=seed
+            )
+        )
+    counts, output_dtype = _validate_dense_counts(in_mat)
+    return list(
+        _allocate_dense(counts, proportions, output_dtype=output_dtype, seed=seed)
+    )
 
 
 def split_mat_counts_h5(

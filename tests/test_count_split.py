@@ -35,7 +35,7 @@ def test_three_way_final_proportions_conservation_and_legacy_return_type(kind):
         assert np.array_equal(_sum_outputs(outputs), counts)
     else:
         assert all(sparse.isspmatrix_csc(output) for output in outputs)
-        assert all(output.dtype == np.int64 for output in outputs)
+        assert all(output.dtype == counts.dtype for output in outputs)
         assert (_sum_outputs(outputs) != sparse.csc_matrix(counts)).nnz == 0
     fractions = np.array([output.sum() for output in outputs]) / counts.sum()
     assert np.allclose(fractions, [0.325, 0.325, 0.35], atol=0.002)
@@ -161,6 +161,57 @@ def test_sparse_duplicate_entries_and_large_integer_counts_are_preserved():
         np.array_equal(dense, observed.toarray())
         for dense, observed in zip(dense_outputs, sparse_outputs, strict=True)
     )
+
+
+@pytest.mark.parametrize(
+    "dtype",
+    [np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32],
+)
+@pytest.mark.parametrize("kind", ["dense", "csr", "csc"])
+def test_integer_input_dtype_is_preserved(dtype, kind):
+    counts = np.array([[0, 2, 7], [4, 0, 1], [3, 9, 0]], dtype=dtype)
+    value = counts if kind == "dense" else getattr(sparse, f"{kind}_matrix")(counts)
+    outputs = multi_split(value, [0.3, 0.7], seed=53)
+    assert all(output.dtype == counts.dtype for output in outputs)
+    if kind == "dense":
+        assert np.array_equal(outputs[0] + outputs[1], counts)
+    else:
+        assert ((outputs[0] + outputs[1]) != sparse.csc_matrix(counts)).nnz == 0
+
+
+def test_integral_float_input_returns_integer_counts():
+    counts = np.array([[0.0, 2.0], [3.0, 1.0]], dtype=np.float32)
+    outputs = multi_split(counts, [0.5, 0.5], seed=59)
+    assert all(output.dtype == np.int64 for output in outputs)
+    assert np.array_equal(outputs[0] + outputs[1], counts)
+
+
+def test_sparse_duplicates_are_summed_safely_before_allocation():
+    duplicated = sparse.csc_matrix(
+        (
+            np.array([5, 7, 3], dtype=np.int16),
+            np.array([0, 0, 1]),
+            np.array([0, 2, 3]),
+        ),
+        shape=(2, 2),
+    )
+    outputs = multi_split(duplicated, [0.4, 0.6], seed=61)
+    expected = sparse.csc_matrix(np.array([[12, 0], [0, 3]], dtype=np.int16))
+    assert all(output.dtype == np.int16 for output in outputs)
+    assert ((outputs[0] + outputs[1]) != expected).nnz == 0
+
+
+def test_sparse_duplicate_sum_exceeding_input_dtype_is_rejected():
+    duplicated = sparse.csc_matrix(
+        (
+            np.array([100, 100], dtype=np.int8),
+            np.array([0, 0]),
+            np.array([0, 2]),
+        ),
+        shape=(1, 1),
+    )
+    with pytest.raises(CountSplitError, match="input dtype capacity"):
+        multi_split(duplicated, [0.5, 0.5], seed=67)
 
 
 def test_compatibility_bin_size_does_not_change_matrix_wide_allocation():
