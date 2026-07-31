@@ -192,7 +192,7 @@ def re_collate_vect(in_vect: np.ndarray, full_length: int) -> np.ndarray:
     return out_vect
 
 
-@njit(cache=True, parallel=True)
+@njit(parallel=True)
 def _recollate_allocations(
     fold_ids: np.ndarray,
     offsets: np.ndarray,
@@ -208,7 +208,7 @@ def _recollate_allocations(
     return outputs
 
 
-@njit(cache=True)
+@njit
 def _allocate_uniform_counts(
     count_vect: np.ndarray,
     proportions: np.ndarray,
