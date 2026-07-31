@@ -19,14 +19,14 @@
 6. Create an annotated tag:
 
    ```bash
-   git tag -a v1.0.0 -m "count_split 1.0.0"
+   git tag -a v1.0.1 -m "count_split 1.0.1"
    ```
 
 7. Push the reviewed commits and tag explicitly:
 
    ```bash
    git push origin main
-   git push origin v1.0.0
+   git push origin v1.0.1
    ```
 
 8. Configure the existing PyPI `count_split` project to trust the GitHub

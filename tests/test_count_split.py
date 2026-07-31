@@ -2,6 +2,8 @@ import h5py
 import numpy as np
 import pytest
 from numba import get_num_threads, set_num_threads
+from scipy import sparse
+
 from count_split.count_split import (
     CountSplitError,
     _validate_sparse_counts,
@@ -17,7 +19,6 @@ from count_split.count_split import (
     split_mat_counts_jit,
     split_sparse,
 )
-from scipy import sparse
 
 
 def _sum_outputs(outputs):

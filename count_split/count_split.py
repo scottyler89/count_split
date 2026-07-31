@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import Any
 
 import h5py
 import numpy as np
 from numba import njit, prange
 from scipy import sparse
-
 
 _MAX_INT64 = np.iinfo(np.int64).max
 _MAX_SEED = np.iinfo(np.uint32).max
@@ -44,7 +44,7 @@ def get_bins(total_vars: int, bin_size: int = 5000) -> list[int]:
         raise CountSplitError("total_vars must be nonnegative")
     if bin_size <= 0:
         raise CountSplitError("bin_size must be positive")
-    return list(range(0, total_vars, bin_size)) + [total_vars]
+    return [*range(0, total_vars, bin_size), total_vars]
 
 
 def _validate_proportions(percent_vect: Sequence[float]) -> np.ndarray:
@@ -149,11 +149,15 @@ def _validate_sparse_counts(
         if not counts.has_canonical_format:
             counts.sum_duplicates()
 
-    if not input_is_canonical and np.issubdtype(output_dtype, np.integer) and counts.data.size:
-        if np.max(counts.data) > np.iinfo(output_dtype).max:
-            raise CountSplitError(
-                "canonicalized duplicate count exceeds the input dtype capacity"
-            )
+    if (
+        not input_is_canonical
+        and np.issubdtype(output_dtype, np.integer)
+        and counts.data.size
+        and np.max(counts.data) > np.iinfo(output_dtype).max
+    ):
+        raise CountSplitError(
+            "canonicalized duplicate count exceeds the input dtype capacity"
+        )
     return counts, output_dtype
 
 
@@ -428,7 +432,7 @@ def split_mat_counts_h5(
         input_dataset = input_file[key]
         output_1 = output_file_1[key]
         output_2 = output_file_2[key]
-        for start, end in zip(bins[:-1], bins[1:], strict=True):
+        for start, end in pairwise(bins):
             first, second = split_mat_counts(input_dataset[:, start:end], percent_1=percent_1)
             output_1[:, start:end] = first
             output_2[:, start:end] = second

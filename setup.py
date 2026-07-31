@@ -10,7 +10,7 @@ with open("requirements.txt", encoding="utf-8") as fh:
 
 setuptools.setup(
     name="count_split",
-    version="1.0.0",
+    version="1.0.1",
     author="Scott Tyler",
     author_email="scottyler89@gmail.com",
     description="Reproducible molecule-level count allocation",

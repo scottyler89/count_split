@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## 1.0.1 — 2026-07-31
+
+- Fix current Ruff lint findings discovered by the first GitHub CI run.
+- Pin the CI lint tool and update official GitHub Actions to Node.js 24
+  runtimes.
+
 ## 1.0.0 — 2026-07-31
 
 - Move the canonical source repository to GitHub and add automated CI and
