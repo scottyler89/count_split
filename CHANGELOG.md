@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## 1.0.0 — 2026-07-31
 
+- Move the canonical source repository to GitHub and add automated CI and
+  trusted PyPI release workflows.
+
 ### Correctness
 
 - Replace sequential multi-splitting with simultaneous categorical allocation

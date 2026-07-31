@@ -1,5 +1,7 @@
 # count_split
 
+[![CI](https://github.com/scottyler89/count_split/actions/workflows/ci.yml/badge.svg)](https://github.com/scottyler89/count_split/actions/workflows/ci.yml)
+
 `count_split` reproducibly allocates observed count molecules into statistically
 independent analysis folds. It is a Python implementation inspired by Neufeld
 et al.'s count-splitting approach for avoiding double use of the same counts in
@@ -180,4 +182,6 @@ arguments, HDF5 behavior, CSC sparse return convention, and list return from
 Licensed under the GNU Affero General Public License v3.0; see
 [LICENSE](LICENSE).
 
-Repository owner: scottyler89+bitbucket@gmail.com
+Source: [github.com/scottyler89/count_split](https://github.com/scottyler89/count_split)
+
+Repository owner: scottyler89@gmail.com
