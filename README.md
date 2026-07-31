@@ -1,87 +1,183 @@
-# README #
+# count_split
 
-### What is this repository for? ###
+`count_split` reproducibly allocates observed count molecules into statistically
+independent analysis folds. It is a Python implementation inspired by Neufeld
+et al.'s count-splitting approach for avoiding double use of the same counts in
+single-cell clustering and differential-expression analysis.
 
-This is a python implementation of Anna Neufeld's paper's new approach to fixing the "double dipping" problem in doing DEG analysis on a test split between clusters that were defined using a training split. Make sure to cite them too even if you're using my python package! And special shout out to Anna Neufeld who gave valuable feedback on the repository!
+- Paper: [Inference after latent variable estimation for single-cell RNA sequencing data](https://arxiv.org/abs/2207.00554)
+- Reference R package and methodology: [countsplit](https://anna-neufeld.github.io/countsplit/)
 
-Check out their paper here: https://arxiv.org/abs/2207.00554
-And their R implementation here: https://anna-neufeld.github.io/countsplit/
-I don't want anyone to give me undue credit for their idea =). They also have some great explainers over there on why it's so important to use this approach!
+Please cite the original methodology when using this package.
 
-_One important difference_
-The only meaningful difference between their original implementation, and ours here is our's is in python 😉 
+## Allocation contract
 
-### How do I get set up? ###
+For every observed molecule, the implementation draws one uniform random value
+and assigns that molecule to exactly one requested fold. Multi-fold allocation
+is simultaneous: `[0.325, 0.325, 0.35]` means those final probabilities, not a
+sequence of percentages applied to a shrinking remainder.
 
-`python3 -m pip install count_split`
+The implementation guarantees:
 
-You can also install using the setup.py script in the distribution like so:
-`python3 setup.py install`
+- element-wise count conservation across all output folds;
+- deterministic results for the same seed and canonically ordered matrix;
+- identical seeded allocation for equivalent dense, CSR, and CSC inputs;
+- no sparse-to-dense conversion;
+- preservation of integer input dtypes on output (CSC for every sparse input
+  format); and
+- explicit rejection of negative, non-finite, fractional, boolean, complex, or
+  out-of-range counts.
 
+## Installation
 
-### How do I run use this package? ###
+From a checkout:
 
-This package assumes that the imput matrix is organized with samples in columns, and variables in rows.
-For single-cell experiments, this is cells in columns and genes in rows. Make sure that this is the case, or transpose the matrix when calling the pertinent function
-To keep memory use low, we do it peice-meal, breaking the columns into bins.
-If you have memory issues, try decreaseing bin_size to something lower (default: bin_size=5000)
+```bash
+python -m pip install .
+```
 
-** If you've got a dense or sparse matrix:
-* Note that if you're using scanpy/anndata, the hdf5 file will often have an "X" object, that is typically a sparse matrix. 
+For development:
+
+```bash
+python -m pip install -e .
+python -m pytest
+```
+
+Python 3.10 or newer is required.
+
+## Usage
+
+The legacy API expects variables in rows and samples in columns. For a
+single-cell matrix, that means genes × cells.
 
 ```python
 import numpy as np
-from scipy.sparse import csc_matrix, csr_matrix, lil_matrix
 from count_split.count_split import multi_split
-from matplotlib import pyplot as plt
 
-in_mat = np.random.negative_binomial(.1, .1, size=(1000,5000))
+counts = np.random.default_rng(7).negative_binomial(
+    2,
+    0.4,
+    size=(1_000, 500),
+)
 
-mat1, mat2 = multi_split(in_mat, 
-                percent_vect=[0.5, 0.5],
-                bin_size = 5000)
+train, validation, test = multi_split(
+    counts,
+    percent_vect=[0.325, 0.325, 0.35],
+    seed=123456,
+)
 
-# Now we'll just check out how correlated they are!
-plt.scatter(np.log(1+mat1.flatten()),np.log(1+mat2.flatten()), s=2)
-plt.show()
-```
-You can see that they are indeed correlated, but there's noise! This is the noise that simply comes from the random sampling of our observation of the underlying data. This is why it's so important not to overfit to the training data!
-![correlation plot](assets/correlation.png)
-
-```
-## It also works for sparse matrices:
-mat1, mat2 = multi_split(csc_matrix(in_mat), 
-                percent_vect=[0.5, 0.5],
-                bin_size = 5000)
-
-mat1, mat2 = multi_split(csr_matrix(in_mat), 
-                percent_vect=[0.5, 0.5],
-                bin_size = 5000)
-
-mat1, mat2 = multi_split(lil_matrix(in_mat), 
-                percent_vect=[0.5, 0.5],
-                bin_size = 5000)
-
+assert np.array_equal(train + validation + test, counts)
 ```
 
-## That means it works for scanpy/adata too!:
-As mentioned above, if you're using the scanpy/adata formatting, you can get your split matrices by using the X key:
+Weights are normalized, so `[1, 1, 2]` is equivalent to
+`[0.25, 0.25, 0.5]`. A zero-weight fold is retained as an all-zero result.
+`multi_split` continues to return a list for backward compatibility.
+
+### Sparse matrices
+
+CSR, CSC, and other SciPy sparse inputs are accepted. Duplicate sparse
+coordinates are summed once in safe `int64` scratch space. All sparse outputs
+are canonical CSC matrices and preserve the input integer dtype when it can
+represent the canonicalized logical counts.
+
 ```python
-train, val, test = multi_split(adata.X.T, percent_vect=[0.39, 0.26, 0.35])
-```
-*But note that we fed in the transpose!* This repo will count-split the columns. So if you have your cells in rows, you'll have to transpose it. (Look, alright, I started doing single cell stuff when we had only 100 cells to look at... I'm switching though, I'm switching...)
+from scipy import sparse
+from count_split.count_split import multi_split
 
-## If you're using the more generic hdf5 file format, and you have a dense matrix stored, you can split that too!
-*but right now it only works for pairwise splits*, but all you would need to do to do 3, is peice meal it
-** If you've got an hdf5 file with a dense matrix stored under a specified key (default key is "infile"), you can split that too
+counts_csr = sparse.csr_matrix(counts)
+train, validation, test = multi_split(
+    counts_csr,
+    percent_vect=[0.325, 0.325, 0.35],
+    seed=123456,
+)
+
+assert ((train + validation + test) != counts_csr).nnz == 0
 ```
+
+### AnnData
+
+AnnData normally stores cells in rows and genes in columns, so transpose `X`
+for this legacy API:
+
+```python
+train, validation, test = multi_split(
+    adata.X.T,
+    percent_vect=[0.325, 0.325, 0.35],
+    seed=123456,
+)
+```
+
+The returned matrices are genes × cells. Downstream code that expects the
+AnnData orientation should transpose each result back.
+
+### Two-fold APIs
+
+The original pairwise functions and argument order remain available. The new
+`seed` parameter is appended, so existing positional calls remain valid.
+
+```python
+from count_split.count_split import split_mat_counts, split_sparse
+
+dense_a, dense_b = split_mat_counts(counts, percent_1=0.4, seed=17)
+sparse_a, sparse_b = split_sparse(counts_csr, percent_1=0.4, seed=17)
+```
+
+Calling `seed_rng(value)` before a call that omits `seed` remains supported for
+legacy integrations. New code should use the explicit `seed` argument. Valid
+explicit seeds are integers from 0 through 4,294,967,295.
+
+### Dense HDF5
+
+`split_mat_counts_h5` preserves the original two-output file interface and
+copies all non-target HDF5 content into both outputs. Only the selected dense,
+two-dimensional dataset is replaced with split counts.
+
+```python
 from count_split.count_split import split_mat_counts_h5
-split_mat_counts_h5(in_mat_file, out_mat_file_1, out_mat_file_2, percent_1=0.5, bin_size=5000, key="infile")
+
+split_mat_counts_h5(
+    "input.h5",
+    "fold_a.h5",
+    "fold_b.h5",
+    percent_1=0.5,
+    bin_size=5_000,
+    key="infile",
+    seed=17,
+)
 ```
 
-### License ###
-This package is available via the AGPLv3 license.
+## Memory and reproducibility notes
 
-### Who do I talk to? ###
+All cumulative offsets and total-molecule bookkeeping use `int64` internally,
+but this does not force `int64` storage on output. Each output entry is bounded
+by its corresponding canonicalized input count. Integral real-valued inputs are
+accepted for legacy compatibility but return integer (`int64`) folds.
 
-* Repo owner/admin: scottyler89+bitbucket@gmail.com
+The chosen non-parametric algorithm explicitly materializes one uniform value
+and one fold index per observed molecule, plus a folds × nonzero-entry
+re-collation buffer. Its peak memory therefore scales with the total molecule
+count, not only matrix dimensions or sparse nonzeros. This is deliberate and
+should be capacity-planned for very deep matrices.
+
+For ordinary dense and sparse calls, `bin_size` is accepted only for signature
+compatibility and does not change matrix-wide allocation. The HDF5 function
+uses `bin_size` to process contiguous column chunks while maintaining one RNG
+stream; seeded output is invariant to that chunk size.
+
+Reproducibility requires the same package/runtime stack, input values, matrix
+shape, row/column order, fold weights, and seed. Equivalent dense, CSR, and CSC
+representations are canonicalized to the same column-major allocation order.
+
+## Compatibility
+
+Version 1.0.0 retains the original public function names, existing positional
+arguments, HDF5 behavior, CSC sparse return convention, and list return from
+`multi_split`. Correctness-related behavior changes are documented in
+[CHANGELOG.md](CHANGELOG.md).
+
+## License and contact
+
+Licensed under the GNU Affero General Public License v3.0; see
+[LICENSE](LICENSE).
+
+Repository owner: scottyler89+bitbucket@gmail.com
